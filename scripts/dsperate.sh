@@ -53,6 +53,8 @@ bitness="$(getconf LONG_BIT)"
            cmake -DDSPERATE_TESTS=OFF \
                  -DDSPERATE_HEADLESS=OFF \
                  -DDSPERATE_WAYLAND=OFF \
+                 -DDSPERATE_TUNE="-mcpu=cortex-a35" \
+                 -DDSPERATE_PGO_DIR="$cur_wd/DSperate/pgo/aarch64-gcc12.4.0" \
                  -DDSPERATE_PGO=use --preset host
            cmake --build --preset host -j$(nproc)
 
