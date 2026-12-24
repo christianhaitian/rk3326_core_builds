@@ -3,7 +3,7 @@
 ##################################################################
 # Created by Christian Haitian for use to easily update          #
 # various standalone emulators, libretro cores, and other        #
-# various programs for the RK3566 platform for various Linux     #
+# various programs for the RK3326 platform for various Linux     #
 # based distributions.                                           #
 # See the LICENSE.md file at the top-level directory of this     #
 # repository.                                                    #
@@ -88,7 +88,7 @@ TAG="5.0.4"
                -DCMAKE_CXX_FLAGS_RELEASE="$CXXFLAGS" \
                -DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS" \
                -DHAVE_GLES2=ON \
-               -DHAVE_VULKAN=ON \
+               -DHAVE_VULKAN=OFF \
                -DUSE_PCH=OFF \
                -DPK3_QUIET_ZIPDIR=ON \
                -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -117,5 +117,5 @@ TAG="5.0.4"
 	 cp uzdoom ../../uzdoom$bitness/uzdoom
 	 cp *.pk3 ../../uzdoom$bitness/
          echo " "
-         echo "The uzdoom executable file haa been created and been placed in the rk3566_core_builds/uzdoom$bitness subfolder"
+         echo "The uzdoom executable file haa been created and been placed in the rk3326_core_builds/uzdoom$bitness subfolder"
 	fi
