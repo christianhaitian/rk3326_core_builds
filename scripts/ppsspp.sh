@@ -1,4 +1,4 @@
-#!/bin/bash
+a#!/bin/bash
 
 ##################################################################
 # Created by Christian Haitian for use to easily update          #
@@ -11,7 +11,7 @@
 
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
-TAG="v1.20.4"
+TAG="v2.0.2"
 
 	# PPSSPP Standalone build
 	if [[ "$var" == "ppsspp" ]] && [[ "$bitness" == "64" ]]; then
@@ -80,28 +80,26 @@ TAG="v1.20.4"
 	  #export CCC_OVERRIDE_OPTIONS="^--gcc-install-dir=/lib/gcc/aarch64-linux-gnu/8"
 	  mkdir build
 	  cd build
-	  cmake -DUSING_EGL=OFF \
+	  cmake -G Ninja \
+		-DUSING_EGL=OFF \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DUSING_GLES2=ON \
 		-DUSE_FFMPEG=YES \
 		-DUSE_SYSTEM_FFMPEG=NO \
 		-DUSE_SYSTEM_LIBPNG=OFF \
-		-DVULKAN=OFF \
-  		-DSDL2_LIBRARY="/usr/lib/aarch64-linux-gnu/libSDL2.so" \
-  		-DSDL2_INCLUDE_DIR="/usr/lib/aarch64-linux-gnu/include/SDL2" \
-		-DUSE_VULKAN_DISPLAY_KHR=OFF \
+		-DUSE_VULKAN_DISPLAY_KHR=ON \
+		-DVULKAN=ON \
 		-DUSING_X11_VULKAN=OFF \
 		-DUSE_WAYLAND_WSI=OFF \
 		-DUSING_FBDEV=ON \
 		-DCMAKE_C_COMPILER=/usr/bin/clang \
 		-DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
 		-DCMAKE_C_FLAGS="-Ofast -fno-tree-slp-vectorize -D_NDEBUG -march=armv8-a+crc -mtune=cortex-a35 -ftree-vectorize -funsafe-math-optimizations" \
-		-DCMAKE_CXX_FLAGS="-Ofast -fno-tree-slp-vectorize -D_NDEBUG -march=armv8-a+crc -mtune=cortex-a35 -ftree-vectorize -funsafe-math-optimizations" \
+		-DCMAKE_CXX_FLAGS="-Ofast -fno-tree-slp-vectorize -D_NDEBUG -march=armv8-a+crc -mtune=cortex-a35 -ftree-vectorize -funsafe-math-optimizations -fpermissive" \
 		-DUSE_MINIUPNPC=OFF \
-		-DUSING_QT_UI=OFF \
-		-DUSE_DISCORD=OFF \
-		-DCMAKE_CXX_FLAGS=-fpermissive ../.
-	  make -j$(nproc)
+		-DUSE_DISCORD=OFF ../.
+
+	  cmake --build . --parallel $(nproc)
 
 	  if [[ $? != "0" ]]; then
 		echo " "
