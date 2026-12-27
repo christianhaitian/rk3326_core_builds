@@ -1,0 +1,300 @@
+diff --git a/cmake/sdlchecks.cmake b/cmake/sdlchecks.cmake
+index 960729b09..2bacee4ed 100644
+--- a/cmake/sdlchecks.cmake
++++ b/cmake/sdlchecks.cmake
+@@ -1399,6 +1399,10 @@ macro(CheckKMSDRM)
+ 
+       sdl_glob_sources("${SDL3_SOURCE_DIR}/src/video/kmsdrm/*.c")
+ 
++      # librga is needed by the RGA rotation code. Link it as a dependency so it
++      # follows the object files on the link line.
++      sdl_link_dependency(kmsdrm-rga LIBS rga)
++
+       set(SDL_VIDEO_DRIVER_KMSDRM 1)
+ 
+       if(SDL_KMSDRM_SHARED AND NOT HAVE_SDL_LOADSO)
+diff --git a/src/video/kmsdrm/SDL_kmsdrmopengles.c b/src/video/kmsdrm/SDL_kmsdrmopengles.c
+index 6db5fcc2c..bd6cb6357 100644
+--- a/src/video/kmsdrm/SDL_kmsdrmopengles.c
++++ b/src/video/kmsdrm/SDL_kmsdrmopengles.c
+@@ -46,6 +46,8 @@
+ #define EGL_NO_NATIVE_FENCE_FD_ANDROID    -1
+ #endif
+ 
++extern rga_info_t src_info;
++extern rga_info_t dst_info;
+ 
+ // EGL implementation of SDL OpenGL support
+ 
+@@ -177,7 +179,7 @@ static bool KMSDRM_GLES_SwapWindowFenced(SDL_VideoDevice *_this, SDL_Window * wi
+     if (!windata->next_bo) {
+         return SDL_SetError("Failed to lock frontbuffer");
+     }
+-    fb = KMSDRM_FBFromBO(_this, windata->next_bo);
++    fb = KMSDRM_RGAFromBO(_this, windata->next_bo);
+     if (!fb) {
+         return SDL_SetError("Failed to get a new framebuffer from BO");
+     }
+@@ -322,7 +324,7 @@ static bool KMSDRM_GLES_SwapWindowDoubleBuffered(SDL_VideoDevice *_this, SDL_Win
+     if (!windata->next_bo) {
+         return SDL_SetError("Failed to lock frontbuffer");
+      }
+-    fb = KMSDRM_FBFromBO(_this, windata->next_bo);
++    fb = KMSDRM_RGAFromBO(_this, windata->next_bo);
+     if (!fb) {
+         return SDL_SetError("Failed to get a new framebuffer BO");
+     }
+@@ -436,7 +438,7 @@ static bool KMSDRM_GLES_SwapWindowLegacy(SDL_VideoDevice *_this, SDL_Window *win
+     }
+ 
+     // Get an actual usable fb for the next front buffer.
+-    fb_info = KMSDRM_FBFromBO(_this, windata->next_bo);
++    fb_info = KMSDRM_RGAFromBO(_this, windata->next_bo);
+     if (!fb_info) {
+         return SDL_SetError("Could not get a framebuffer");
+     }
+diff --git a/src/video/kmsdrm/SDL_kmsdrmsym.h b/src/video/kmsdrm/SDL_kmsdrmsym.h
+index dd8412c29..84b9f4823 100644
+--- a/src/video/kmsdrm/SDL_kmsdrmsym.h
++++ b/src/video/kmsdrm/SDL_kmsdrmsym.h
+@@ -130,6 +130,7 @@ SDL_KMSDRM_SYM(struct gbm_surface *,gbm_surface_create,(struct gbm_device *gbm,
+ SDL_KMSDRM_SYM(void,gbm_surface_destroy,(struct gbm_surface *surf))
+ SDL_KMSDRM_SYM(struct gbm_bo *,gbm_surface_lock_front_buffer,(struct gbm_surface *surf))
+ SDL_KMSDRM_SYM(void,gbm_surface_release_buffer,(struct gbm_surface *surf, struct gbm_bo *bo))
++SDL_KMSDRM_SYM(int,gbm_bo_get_fd,(struct gbm_bo *bo))
+ 
+ SDL_KMSDRM_SYM_OPT(uint64_t,gbm_bo_get_modifier,(struct gbm_bo *bo))
+ SDL_KMSDRM_SYM_OPT(int,gbm_bo_get_plane_count,(struct gbm_bo *bo))
+diff --git a/src/video/kmsdrm/SDL_kmsdrmvideo.c b/src/video/kmsdrm/SDL_kmsdrmvideo.c
+index 22b1b4303..89a086e21 100644
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c
+@@ -66,6 +66,9 @@ static char kmsdrm_dri_devname[8];
+ static int kmsdrm_dri_devnamesize = 0;
+ static char kmsdrm_dri_cardpath[32];
+ 
++rga_info_t src_info = {0};
++rga_info_t dst_info = {0};
++
+ /* for older KMSDRM headers... */
+ #ifndef DRM_FORMAT_MOD_VENDOR_NONE
+ #define DRM_FORMAT_MOD_VENDOR_NONE 0
+@@ -813,6 +816,101 @@ KMSDRM_FBInfo *KMSDRM_FBFromBO(SDL_VideoDevice *_this, struct gbm_bo *bo)
+     return fb_info;
+ }
+ 
++/* Free the RGA rotation buffers. This must run while the GBM device and the
++   DRM fd are still open. Safe to call if no buffers were allocated. */
++static void KMSDRM_DestroyRotateBuffers(SDL_VideoData *viddata)
++{
++    if (!viddata->rga_buffers[0]) {
++        return;
++    }
++
++    for (int i = 0; i < RGA_BUFFERS_MAX; ++i) {
++        if (viddata->rga_buffer_prime_fds[i] >= 0) {
++            close(viddata->rga_buffer_prime_fds[i]);
++        }
++        viddata->rga_buffer_prime_fds[i] = -1;
++
++        // Also removes the DRM framebuffer, via KMSDRM_FBDestroyCallback().
++        KMSDRM_gbm_bo_destroy(viddata->rga_buffers[i]);
++        viddata->rga_buffers[i] = NULL;
++    }
++
++    if (src_info.fd >= 0) {
++        close(src_info.fd);
++    }
++    src_info.fd = -1;
++}
++
++/* JohnnyonFlame: set up the RGA and the scanout buffer ring used to rotate
++   frames into the panel's native orientation. */
++static void KMSDRM_InitRotateBuffer(SDL_VideoDevice *_this, int frameWidth, int frameHeight)
++{
++    int l_frameHeight;
++    SDL_VideoData *viddata = _this->internal;
++
++    // initialize 2D raster graphic acceleration unit (RGA)
++    c_RkRgaInit();
++
++    l_frameHeight = frameHeight;
++    if (l_frameHeight % 32 != 0) {
++        l_frameHeight = (frameHeight + 32) & (~31);
++    }
++
++    // don't leak the previous set if another window already allocated one
++    KMSDRM_DestroyRotateBuffers(viddata);
++
++    // create buffers for RGA with adjusted stride
++    for (int i = 0; i < RGA_BUFFERS_MAX; ++i) {
++        viddata->rga_buffers[i] = KMSDRM_gbm_bo_create(viddata->gbm_dev,
++            frameWidth, l_frameHeight,
++            GBM_FORMAT_XRGB8888, GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
++        assert(viddata->rga_buffers[i]);
++
++        viddata->rga_buffer_prime_fds[i] = KMSDRM_gbm_bo_get_fd(viddata->rga_buffers[i]);
++    }
++    viddata->rga_buffer_index = 0;
++
++    // setup rotation
++    src_info.fd = -1;
++    src_info.mmuFlag = 1;
++    src_info.rotation = HAL_TRANSFORM_ROT_270;
++
++    // swap width and height and adjust stride here because our source buffer is 480x854
++    rga_set_rect(&src_info.rect, 0, 0, frameHeight, frameWidth, l_frameHeight, frameWidth, RK_FORMAT_BGRA_8888);
++
++    dst_info.fd = -1;
++    dst_info.mmuFlag = 1;
++
++    rga_set_rect(&dst_info.rect, 0, 0, frameWidth, frameHeight, frameWidth, frameHeight, RK_FORMAT_BGRA_8888);
++}
++
++/* Rotate the given BO into the scanout buffer ring and return the
++   framebuffer of the rotated buffer. */
++KMSDRM_FBInfo *KMSDRM_RGAFromBO(SDL_VideoDevice *_this, struct gbm_bo *bo)
++{
++    SDL_VideoData *viddata = _this->internal;
++    struct gbm_bo *rga_buffer;
++    KMSDRM_FBInfo *fb_info;
++
++    if (src_info.fd) {
++        close(src_info.fd);
++    }
++    src_info.fd = KMSDRM_gbm_bo_get_fd(bo);
++    dst_info.fd = viddata->rga_buffer_prime_fds[viddata->rga_buffer_index];
++    if (c_RkRgaBlit(&src_info, &dst_info, NULL) < 0) {
++        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Failed to rga blit\n");
++    }
++
++    rga_buffer = viddata->rga_buffers[viddata->rga_buffer_index];
++    viddata->rga_buffer_index = (viddata->rga_buffer_index + 1) % RGA_BUFFERS_MAX;
++
++    fb_info = KMSDRM_FBFromBO(_this, rga_buffer);
++    if (!fb_info) {
++        SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "Could not get a framebuffer");
++    }
++    return fb_info;
++}
++
+ static void KMSDRM_FlipHandler(int fd, unsigned int frame, unsigned int sec, unsigned int usec, void *data)
+ {
+     *((bool *)data) = false;
+@@ -1326,8 +1424,8 @@ static void KMSDRM_AddDisplay(SDL_VideoDevice *_this, drmModeConnector *conn, dr
+     modedata->mode_index = mode_index;
+ 
+     display.internal = dispdata;
+-    display.desktop_mode.w = dispdata->mode.hdisplay;
+-    display.desktop_mode.h = dispdata->mode.vdisplay;
++    display.desktop_mode.w = dispdata->mode.vdisplay;
++    display.desktop_mode.h = dispdata->mode.hdisplay;
+     CalculateRefreshRate(&dispdata->mode, &display.desktop_mode.refresh_rate_numerator, &display.desktop_mode.refresh_rate_denominator);
+     display.desktop_mode.format = SDL_PIXELFORMAT_ARGB8888;
+     display.desktop_mode.internal = modedata;
+@@ -1763,7 +1861,7 @@ static void KMSDRM_DirtySurfaces(SDL_Window *window)
+        or SetWindowFullscreen, send a fake event for now since the actual
+        recreation is deferred */
+     KMSDRM_GetModeToSet(window, &mode);
+-    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, mode.hdisplay, mode.vdisplay);
++    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, mode.vdisplay, mode.hdisplay);
+ }
+ 
+ /* This determines the size of the fb, which comes from the GBM surface
+@@ -1836,10 +1934,10 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
+          */
+         KMSDRM_GetModeToSet(window, &dispdata->mode);
+ 
+-        windata->gs = KMSDRM_gbm_surface_create(viddata->gbm_dev, dispdata->mode.hdisplay, dispdata->mode.vdisplay, surface_fmt, surface_flags);
++        windata->gs = KMSDRM_gbm_surface_create(viddata->gbm_dev, dispdata->mode.vdisplay, dispdata->mode.hdisplay, surface_fmt, surface_flags);
+         if (!windata->gs && errno == ENOSYS) {
+             // Try again without the scanout flags, needed on NVIDIA drivers
+-            windata->gs = KMSDRM_gbm_surface_create(viddata->gbm_dev, dispdata->mode.hdisplay, dispdata->mode.vdisplay, surface_fmt, 0);
++            windata->gs = KMSDRM_gbm_surface_create(viddata->gbm_dev, dispdata->mode.vdisplay, dispdata->mode.hdisplay, surface_fmt, 0);
+         }
+         if (!windata->gs) {
+             SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: gbm_surface_create(GBM_FORMAT_%s) failed.", gbm_formats[i].name);
+@@ -1876,7 +1974,7 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
+ 
+         result = true;
+ 
+-        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, dispdata->mode.hdisplay, dispdata->mode.vdisplay);
++        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, dispdata->mode.vdisplay, dispdata->mode.hdisplay);
+ 
+         break;
+     }
+@@ -1994,8 +2092,8 @@ bool KMSDRM_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay *display)
+         }
+ 
+         SDL_zero(mode);
+-        mode.w = conn->modes[i].hdisplay;
+-        mode.h = conn->modes[i].vdisplay;
++        mode.w = conn->modes[i].vdisplay;
++        mode.h = conn->modes[i].hdisplay;
+         CalculateRefreshRate(&conn->modes[i], &mode.refresh_rate_numerator, &mode.refresh_rate_denominator);
+         mode.format = SDL_PIXELFORMAT_ARGB8888;
+         mode.internal = modedata;
+@@ -2076,6 +2174,12 @@ void KMSDRM_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+                 _this->gl_config.driver_loaded = 0;
+             }
+ 
++            // Free the rotation buffers before their GBM device goes away.
++            if (viddata->rga_buffers[0]) {
++                KMSDRM_DestroyRotateBuffers(viddata);
++                c_RkRgaDeInit();
++            }
++
+             // Free display plane, and destroy GBM device.
+             KMSDRM_GBMDeinit(_this, dispdata);
+         }
+@@ -2253,6 +2357,14 @@ bool KMSDRM_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Propert
+         SDL_SetKeyboardFocus(window);
+     }
+ 
++    // JohnnyonFlame: set up the RGA rotation buffers for this display.
++    {
++        SDL_DisplayData *data = (SDL_DisplayData *)SDL_GetDisplayDriverDataForWindow(window);
++        if (!viddata->vulkan_mode && data) {
++            KMSDRM_InitRotateBuffer(_this, data->mode.hdisplay, data->mode.vdisplay);
++        }
++    }
++
+     // Tell the app that the window has moved to top-left.
+     SDL_Rect display_bounds;
+     SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &display_bounds);
+diff --git a/src/video/kmsdrm/SDL_kmsdrmvideo.h b/src/video/kmsdrm/SDL_kmsdrmvideo.h
+index 67ec5187e..346dbcae1 100644
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.h
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.h
+@@ -35,6 +35,10 @@
+ #include <gbm.h>
+ #include <EGL/egl.h>
+ #include <EGL/eglext.h>
++#include <rga/RgaApi.h>
++#include <assert.h>
++
++#define RGA_BUFFERS_MAX (3)
+ 
+ #ifndef DRM_FORMAT_MOD_INVALID
+ #define DRM_FORMAT_MOD_INVALID 0x00ffffffffffffffULL
+@@ -117,6 +121,13 @@ struct SDL_VideoData
+     bool gbm_init;
+ 
+     bool is_atomic;  // true if atomic interfaces are supported.
++
++    /* RGA rotation buffers (JohnnyonFlame's RG351 scheme): scanout-sized
++       GBM buffers in the panel's native orientation, rotated into by the
++       RGA on every swap. */
++    struct gbm_bo *rga_buffers[RGA_BUFFERS_MAX];
++    int rga_buffer_prime_fds[RGA_BUFFERS_MAX];
++    int rga_buffer_index;
+ };
+ 
+ struct SDL_DisplayModeData
+@@ -203,6 +214,7 @@ typedef struct KMSDRM_PlaneInfo
+ // Helper functions
+ extern bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window);
+ extern KMSDRM_FBInfo *KMSDRM_FBFromBO(SDL_VideoDevice *_this, struct gbm_bo *bo);
++extern KMSDRM_FBInfo *KMSDRM_RGAFromBO(SDL_VideoDevice *_this, struct gbm_bo *bo);
+ extern KMSDRM_FBInfo *KMSDRM_FBFromBO2(SDL_VideoDevice *_this, struct gbm_bo *bo, int w, int h);
+ extern bool KMSDRM_WaitPageflip(SDL_VideoDevice *_this, SDL_WindowData *windata);

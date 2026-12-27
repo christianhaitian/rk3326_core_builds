@@ -1,0 +1,68 @@
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c
+@@ -845,10 +845,10 @@
+     // setup rotation
+     src_info.fd = -1;
+     src_info.mmuFlag = 1;
+-    src_info.rotation = HAL_TRANSFORM_ROT_180;
++    src_info.rotation = HAL_TRANSFORM_ROT_90;
+ 
+     // swap width and height and adjust stride here because our source buffer is 480x854
+-    rga_set_rect(&src_info.rect, 0, 0, frameWidth, frameHeight, frameWidth, l_frameHeight, RK_FORMAT_BGRA_8888);
++    rga_set_rect(&src_info.rect, 0, 0, frameHeight, frameWidth, l_frameHeight, frameWidth, RK_FORMAT_BGRA_8888);
+ 
+     dst_info.fd = -1;
+     dst_info.mmuFlag = 1;
+@@ -1396,8 +1396,8 @@
+     modedata->mode_index = mode_index;
+ 
+     display.internal = dispdata;
+-    display.desktop_mode.w = dispdata->mode.hdisplay;
+-    display.desktop_mode.h = dispdata->mode.vdisplay;
++    display.desktop_mode.w = dispdata->mode.vdisplay;
++    display.desktop_mode.h = dispdata->mode.hdisplay;
+     CalculateRefreshRate(&dispdata->mode, &display.desktop_mode.refresh_rate_numerator, &display.desktop_mode.refresh_rate_denominator);
+     display.desktop_mode.format = SDL_PIXELFORMAT_ARGB8888;
+     display.desktop_mode.internal = modedata;
+@@ -1833,7 +1833,7 @@
+        or SetWindowFullscreen, send a fake event for now since the actual
+        recreation is deferred */
+     KMSDRM_GetModeToSet(window, &mode);
+-    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, mode.hdisplay, mode.vdisplay);
++    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, mode.vdisplay, mode.hdisplay);
+ }
+ 
+ /* This determines the size of the fb, which comes from the GBM surface
+@@ -1906,10 +1906,10 @@
+          */
+         KMSDRM_GetModeToSet(window, &dispdata->mode);
+ 
+-        windata->gs = KMSDRM_gbm_surface_create(viddata->gbm_dev, dispdata->mode.hdisplay, dispdata->mode.vdisplay, surface_fmt, surface_flags);
++        windata->gs = KMSDRM_gbm_surface_create(viddata->gbm_dev, dispdata->mode.vdisplay, dispdata->mode.hdisplay, surface_fmt, surface_flags);
+         if (!windata->gs && errno == ENOSYS) {
+             // Try again without the scanout flags, needed on NVIDIA drivers
+-            windata->gs = KMSDRM_gbm_surface_create(viddata->gbm_dev, dispdata->mode.hdisplay, dispdata->mode.vdisplay, surface_fmt, 0);
++            windata->gs = KMSDRM_gbm_surface_create(viddata->gbm_dev, dispdata->mode.vdisplay, dispdata->mode.hdisplay, surface_fmt, 0);
+         }
+         if (!windata->gs) {
+             SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: gbm_surface_create(GBM_FORMAT_%s) failed.", gbm_formats[i].name);
+@@ -1946,7 +1946,7 @@
+ 
+         result = true;
+ 
+-        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, dispdata->mode.hdisplay, dispdata->mode.vdisplay);
++        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, dispdata->mode.vdisplay, dispdata->mode.hdisplay);
+ 
+         break;
+     }
+@@ -2064,8 +2064,8 @@
+         }
+ 
+         SDL_zero(mode);
+-        mode.w = conn->modes[i].hdisplay;
+-        mode.h = conn->modes[i].vdisplay;
++        mode.w = conn->modes[i].vdisplay;
++        mode.h = conn->modes[i].hdisplay;
+         CalculateRefreshRate(&conn->modes[i], &mode.refresh_rate_numerator, &mode.refresh_rate_denominator);
+         mode.format = SDL_PIXELFORMAT_ARGB8888;
+         mode.internal = modedata;

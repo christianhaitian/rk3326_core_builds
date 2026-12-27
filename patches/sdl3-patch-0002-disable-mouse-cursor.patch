@@ -1,0 +1,14 @@
+diff --git a/src/video/kmsdrm/SDL_kmsdrmmouse.c b/src/video/kmsdrm/SDL_kmsdrmmouse.c
+index a730be5..0b86256 100644
+--- a/src/video/kmsdrm/SDL_kmsdrmmouse.c
++++ b/src/video/kmsdrm/SDL_kmsdrmmouse.c
+@@ -352,6 +352,9 @@ static bool KMSDRM_ShowCursor(SDL_Cursor *cursor)
+     int i;
+     bool result = true;
+ 
++    // JohnnyonFlame: this build never paints the hardware cursor.
++    cursor = NULL;
++
+     // Get the mouse focused window, if any.
+     window = mouse->focus;
+ 

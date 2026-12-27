@@ -11,8 +11,8 @@
 
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
-branch="sdl2-backend"
-extension="0.5.0"
+tag="release-3.4.20"
+extension="0.4.20"
 
 if [[ $bitness == "32" ]]; then
   INSTALL_FOLDER="/usr/lib/arm-linux-gnueabihf"
@@ -25,7 +25,7 @@ fi
 
 	  # Now we'll start the clone and build process of sdl3
 	  if [ ! -d "SDL3/" ]; then
-		git clone --recursive https://github.com/christianhaitian/SDL3withSDL2-Backend.git -b "$branch" SDL3
+		git clone --recursive https://github.com/libsdl-org/SDL.git SDL3
 		if [[ $? != "0" ]]; then
 		  echo " "
 		  echo "There was an error while cloning the sdl3 standalone git.  Is Internet active or did the git location change?  Stopping here."
@@ -40,7 +40,7 @@ fi
 	  fi
 
 	 cd SDL3
-	 git clone https://github.com/KhronosGroup/SPIRV-Cross.git
+	 git checkout ${tag}
 
 	 sdl3_patches=$(find *.patch)
 	 
@@ -70,31 +70,24 @@ fi
        #else
          mkdir build
          cd build
+         export CFLAGS="${CFLAGS} -O2 -march=armv8-a+crc -mtune=cortex-a35 -fomit-frame-pointer"
+         export CXXFLAGS="${CFLAGS}"
          cmake .. \
-               -DCMAKE_BUILD_TYPE=Release \
-               -DCMAKE_C_FLAGS="-mcpu=cortex-a35" \
-               -DSDL_SDL2_BACKEND=ON \
-               -DSDL_SPIRV_CROSS_DIR=../SPIRV-Cross \
-               -DSDL_X11=OFF \
-               -DSDL_WAYLAND=OFF \
-               -DSDL_KMSDRM=OFF \
-               -DSDL_PIPEWIRE=OFF \
-               -DSDL_PULSEAUDIO=OFF \
-               -DSDL_TESTS=OFF \
-               -DSDL_EXAMPLES=OFF \
-               -DSDL_ALSA=OFF \
-               -DSDL_SNDIO=OFF \
-               -DSDL_OSS=OFF \
-               -DSDL_JACK=OFF \
-               -DSDL_OFFSCREEN=OFF \
-               -DSDL_DUMMYVIDEO=OFF \
-               -DSDL_DUMMYAUDIO=OFF \
-               -DSDL_DISKAUDIO=OFF \
-               -DSDL_VULKAN=OFF \
-               -DSDL_GPU=ON \
-               -DSDL_RENDER_GPU=ON \
-               -DSDL_UNIX_CONSOLE_BUILD=ON
-          export LDFLAGS="${LDFLAGS} -lrga"
+	  -DCMAKE_BUILD_TYPE=Release \
+	  -DSDL_SHARED=ON -DSDL_STATIC=ON -DSDL_UNIX_CONSOLE_BUILD=ON \
+	  -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_INSTALL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+	  -DSDL_ALSA=ON -DSDL_ALSA_SHARED=ON \
+	  -DSDL_JACK=OFF -DSDL_PIPEWIRE=OFF \
+	  -DSDL_PULSEAUDIO=ON -DSDL_PULSEAUDIO_SHARED=ON \
+	  -DSDL_SNDIO=OFF -DSDL_OSS=OFF -DSDL_DISKAUDIO=OFF -DSDL_DUMMYAUDIO=OFF \
+	  -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_VULKAN=ON -DSDL_VIVANTE=OFF \
+	  -DSDL_OPENGL=OFF -DSDL_OPENGLES=ON \
+	  -DSDL_KMSDRM=ON -DSDL_KMSDRM_SHARED=ON -DSDL_ROCKCHIP=ON \
+	  -DSDL_HIDAPI=ON -DSDL_HIDAPI_JOYSTICK=ON \
+	  -DSDL_LIBUDEV=ON -DSDL_DBUS=OFF -DSDL_IBUS=OFF \
+	  -DSDL_PTHREADS=ON -DSDL_PTHREADS_SEM=ON \
+	  -DSDL_LIBC=ON -DSDL_GCC_ATOMICS=ON \
+	  -DSDL_RPATH=OFF
        #fi
 
 	  make -j$(nproc)
