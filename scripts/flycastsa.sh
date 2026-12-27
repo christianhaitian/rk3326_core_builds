@@ -3,7 +3,7 @@
 ##################################################################
 # Created by Christian Haitian for use to easily update          #
 # various standalone emulators, libretro cores, and other        #
-# various programs for the RK3566 platform for various Linux     #
+# various programs for the RK3326 platform for various Linux     #
 # based distributions.                                           #
 # See the LICENSE.md file at the top-level directory of this     #
 # repository.                                                    #
@@ -63,7 +63,7 @@ TAG="v2.7"
 
           xz -dc "${cur_wd}/pgo/flycast-${TAG}.profdata.xz" > "${cur_wd}/flycast/flycast.profdata"
 
-          CFLAGS="-O3 -mcpu=cortex-a55+crc+crypto -mno-outline-atomics -fno-plt -fno-strict-aliasing -flto=thin"
+          CFLAGS="-O3 -mcpu=cortex-a35+crc+crypto -mno-outline-atomics -fno-plt -fno-strict-aliasing -flto=thin"
           CFLAGS+=" -fprofile-use=${cur_wd}/flycast/flycast.profdata -mllvm -static-func-full-module-prefix=false"
           CFLAGS+=" -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin"
 
@@ -108,8 +108,8 @@ TAG="v2.7"
 		mkdir -v ../flycastsa-$(getconf LONG_BIT)
 	  fi
 
-	  cp flycast ../flycastsa-$(getconf LONG_BIT)/flycast-rk3566
+	  cp flycast ../flycastsa-$(getconf LONG_BIT)/flycast-rk3326
 
 	  echo " "
-	  echo "Flycast standalone has been created and has been placed in the rk3566_core_builds/flycastsa-$(getconf LONG_BIT) subfolder"
+	  echo "Flycast standalone has been created and has been placed in the rk3326_core_builds/flycastsa-$(getconf LONG_BIT) subfolder"
 	fi
