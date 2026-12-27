@@ -1,0 +1,133 @@
+diff --git a/core/cfg/cfg.cpp b/core/cfg/cfg.cpp
+index 5577582..9bcb500 100644
+--- a/core/cfg/cfg.cpp
++++ b/core/cfg/cfg.cpp
+@@ -33,7 +33,8 @@ bool open()
+ 		// Config dir not set (android onboarding)
+ 		return false;
+ 
+-	const char* filename = "emu.cfg";
++	// The other Flycast versions on the console share emu.cfg, and some crash with Vulkan selected there
++	const char* filename = "emu-v2.7.cfg";
+ 	std::string config_path_read = get_readonly_config_path(filename);
+ 	cfgPath = get_writable_config_path(filename);
+ 
+diff --git a/core/cfg/option.cpp b/core/cfg/option.cpp
+index 82f3994..3ebfbda 100644
+--- a/core/cfg/option.cpp
++++ b/core/cfg/option.cpp
+@@ -69,7 +69,7 @@ RendererOption RendererType;
+ Option<bool> UseMipmaps("rend.UseMipmaps", true);
+ Option<bool> Widescreen("rend.WideScreen");
+ Option<bool> SuperWidescreen("rend.SuperWideScreen");
+-Option<bool> ShowFPS("rend.ShowFPS");
++Option<bool> ShowFPS("rend.ShowFPS", true);
+ Option<bool> RenderToTextureBuffer("rend.RenderToTextureBuffer");
+ Option<bool> TranslucentPolygonDepthMask("rend.TranslucentPolygonDepthMask");
+ Option<bool> ModifierVolumes("rend.ModifierVolumes", true);
+@@ -101,13 +101,13 @@ std::array<Option<int>, 4> CrosshairColor {
+ Option<int> CrosshairSize("rend.CrosshairSize", 40);
+ Option<int> SkipFrame("ta.skip");
+ Option<int> MaxThreads("pvr.MaxThreads", 3);
+-Option<int> AutoSkipFrame("pvr.AutoSkipFrame", 0);
++Option<int> AutoSkipFrame("pvr.AutoSkipFrame", -1);
+ Option<int> RenderResolution("rend.Resolution", 480);
+ Option<bool> IntegerScale("rend.IntegerScale", false);
+ Option<bool> LinearInterpolation("rend.LinearInterpolation", true);
+-Option<bool> VSync("rend.vsync", true);
++Option<bool> VSync("rend.vsync", false);
+ Option<int64_t> PixelBufferSize("rend.PixelBufferSize", 512_MB);
+-Option<int> AnisotropicFiltering("rend.AnisotropicFiltering", 1);
++Option<int> AnisotropicFiltering("rend.AnisotropicFiltering", 16);
+ Option<int> TextureFiltering("rend.TextureFiltering", 0); // Default
+ Option<bool> ThreadedRendering("rend.ThreadedRendering", true);
+ Option<bool> DupeFrames("rend.DupeFrames", false);
+@@ -184,7 +184,7 @@ Option<int> GGPOChatTimeout("GGPOChatTimeout", 10, "network");
+ Option<bool> NetworkOutput("NetworkOutput", false, "network");
+ Option<int> MultiboardSlaves("MultiboardSlaves", 1, "network");
+ Option<bool> BattleCableEnable("BattleCable", false, "network");
+-Option<bool> UseDCNet("DCNet", true, "network");
++Option<bool> UseDCNet("DCNet", false, "network");
+ OptionString ISPUsername("ISPUsername", "flycast1", "network");
+ 
+ #ifdef USE_OMX
+@@ -206,7 +206,7 @@ std::array<Option<MapleDeviceType>, 4> MapleMainDevices {
+ };
+ std::array<std::array<Option<MapleDeviceType>, 2>, 4> MapleExpansionDevices {{
+ 	{{Option<MapleDeviceType>("device1.1", MDT_SegaVMU, "input"),
+-	Option<MapleDeviceType>("device1.2", MDT_SegaVMU, "input")}},
++	Option<MapleDeviceType>("device1.2", MDT_PurupuruPack, "input")}},
+ 
+ 	{{Option<MapleDeviceType>("device2.1", MDT_None, "input"),
+ 	Option<MapleDeviceType>("device2.2", MDT_None, "input")}},
+@@ -231,7 +231,7 @@ std::array<std::array<Option<int>, 2>, 4> NetworkExpansionDevices{{
+ 	{{Option<int>("device4.1.net", 0, "input"),
+ 	Option<int>("device4.2.net", 0, "input")}},
+ }};
+-Option<bool> PerGameVmu("PerGameVmu", true, "config");
++Option<bool> PerGameVmu("PerGameVmu", false, "config");
+ #ifdef _WIN32
+ Option<bool, false> UseRawInput("RawInput", false, "input");
+ #endif
+diff --git a/core/cfg/option.h b/core/cfg/option.h
+index 267c90b..0ff5786 100644
+--- a/core/cfg/option.h
++++ b/core/cfg/option.h
+@@ -417,7 +417,7 @@ public:
+ 			RenderType::DirectX11
+ #elif defined(USE_DX9)
+ 			RenderType::DirectX9
+-#elif !defined(USE_OPENGL)
++#elif defined(USE_VULKAN)
+ 			RenderType::Vulkan
+ #else
+ 			RenderType::OpenGL
+@@ -462,7 +462,7 @@ extern std::array<Option<int>, 4> CrosshairColor;
+ extern Option<int> CrosshairSize;
+ extern Option<int> SkipFrame;
+ extern Option<int> MaxThreads;
+-extern Option<int> AutoSkipFrame;		// 0: none, 1: some, 2: more
++extern Option<int> AutoSkipFrame;		// -1: more with OpenGL, none otherwise, 0: none, 1: some, 2: more
+ extern Option<int> RenderResolution;
+ extern Option<bool> IntegerScale;
+ extern Option<bool> LinearInterpolation;
+diff --git a/core/hw/pvr/ta_ctx.cpp b/core/hw/pvr/ta_ctx.cpp
+index 304a330..8796c9c 100644
+--- a/core/hw/pvr/ta_ctx.cpp
++++ b/core/hw/pvr/ta_ctx.cpp
+@@ -50,6 +50,11 @@ bool QueueRender(TA_context* ctx)
+ {
+ 	verify(ctx != 0);
+ 	
++	// Drawing takes so much CPU time with OpenGL that waiting for it slows heavy games down to half speed
++	int autoSkip = config::AutoSkipFrame;
++	if (autoSkip < 0)
++		autoSkip = isOpenGL(config::RendererType) ? 2 : 0;
++
+ 	bool skipFrame = !rend_is_enabled();
+ 	if (!skipFrame)
+ 	{
+@@ -57,7 +62,7 @@ bool QueueRender(TA_context* ctx)
+ 		if (RenderCount % (config::SkipFrame + 1) != 0)
+ 			skipFrame = true;
+ 		else if (config::ThreadedRendering && rqueue != nullptr
+-				&& (config::AutoSkipFrame == 0 || (config::AutoSkipFrame == 1 && SH4FastEnough)))
++				&& (autoSkip == 0 || (autoSkip == 1 && SH4FastEnough)))
+ 			// The previous render hasn't completed yet so we wait.
+ 			// If autoskipframe is enabled (normal level), we only do so if the CPU is running
+ 			// fast enough over the last frames
+diff --git a/core/ui/settings_video.cpp b/core/ui/settings_video.cpp
+index 2b6a79e..3283fbc 100644
+--- a/core/ui/settings_video.cpp
++++ b/core/ui/settings_video.cpp
+@@ -309,7 +309,9 @@ void gui_settings_video()
+     header(T("Performance"));
+     {
+     	ImGui::Text("%s", T("Automatic Frame Skipping:"));
+-    	ImGui::Columns(3, "autoskip", false);
++    	ImGui::Columns(4, "autoskip", false);
++    	OptionRadioButton(T("Auto"), config::AutoSkipFrame, -1, T("Maximum with OpenGL, disabled with Vulkan"));
++    	ImGui::NextColumn();
+     	OptionRadioButton(T("Disabled"), config::AutoSkipFrame, 0, T("No frame skipping"));
+     	ImGui::NextColumn();
+     	OptionRadioButton(T("Normal"), config::AutoSkipFrame, 1, T("Skip a frame when the GPU and CPU are both running slow"));
