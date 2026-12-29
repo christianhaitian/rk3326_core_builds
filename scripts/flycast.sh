@@ -61,26 +61,35 @@ TAG="v2.7"
           export CC="$(command -v clang)"
           export CXX="$(command -v clang++)"
 
-          xz -dc "${cur_wd}/pgo/flycast-${TAG}.profdata.xz" > "${cur_wd}/flycast/flycast.profdata"
+          xz -dc "${cur_wd}/pgo/flycast-${TAG}.profdata.xz" > "${cur_wd}/flycastlr/flycast.profdata"
 
           CFLAGS="-O3 -mcpu=cortex-a35+crc+crypto -mno-outline-atomics -fno-plt -fno-strict-aliasing -flto=thin"
-          CFLAGS+=" -fprofile-use=${cur_wd}/flycast/flycast.profdata -mllvm -static-func-full-module-prefix=false"
+          CFLAGS+=" -fprofile-use=${cur_wd}/flycastlr/flycast.profdata -mllvm -static-func-full-module-prefix=false"
           CFLAGS+=" -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin"
-
+          export CFLAGS
 	  export CXXFLAGS="${CFLAGS}"
+          export LDFLAGS="-fuse-ld=lld"
+
 	  cmake -S ../flycastlr \
 	    -DCMAKE_RULE_MESSAGES=OFF \
 	    -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON \
 	    -DCMAKE_BUILD_TYPE="Release" \
 	    -DLIBRETRO=ON \
+	    -DCMAKE_AR="$(clang -print-prog-name=llvm-ar)" \
+	    -DCMAKE_RANLIB="$(clang -print-prog-name=llvm-ranlib)" \
 	    -DCMAKE_C_COMPILER_TARGET=aarch64-linux-gnu \
 	    -DCMAKE_CXX_COMPILER_TARGET=aarch64-linux-gnu \
 	    -DARCHITECTURE=arm64 \
-	    -DUSE_HOST_LIBZIP=ON \
+	    -DUSE_HOST_LIBZIP=OFF \
 	    -DUSE_PULSEAUDIO=OFF \
-	    -DUSE_OPENMP=ON \
+	    -DUSE_OPENMP=OFF \
 	    -DUSE_VULKAN=ON \
 	    -DUSE_GLES2=OFF \
+	    -DUSE_LIBAO=OFF \
+	    -DUSE_ALSA=OFF \
+	    -DUSE_LUA=OFF \
+	    -DUSE_BREAKPAD=OFF \
+	    -DCMAKE_DISABLE_FIND_PACKAGE_MiniUPnPc=ON \
 	    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 	    -DUSE_GLES=ON -B .
 	  
