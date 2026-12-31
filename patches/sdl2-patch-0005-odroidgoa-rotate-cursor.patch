@@ -2,7 +2,8 @@ diff -rupN SDL2.orig/src/video/kmsdrm/SDL_kmsdrmmouse.c SDL2/src/video/kmsdrm/SD
 --- SDL2.orig/src/video/kmsdrm/SDL_kmsdrmmouse.c	2023-07-01 17:04:05.000000000 +0000
 +++ SDL2/src/video/kmsdrm/SDL_kmsdrmmouse.c	2023-07-26 10:27:12.232726116 +0000
 @@ -150,6 +150,7 @@ static int KMSDRM_DumpCursorToBO(SDL_Vid
-     uint8_t *src_row;
+-    uint8_t *src_row;
++    uint32_t src_row;
  
      int i;
 +    int j;
@@ -17,7 +18,7 @@ diff -rupN SDL2.orig/src/video/kmsdrm/SDL_kmsdrmmouse.c SDL2/src/video/kmsdrm/SD
 -        SDL_memcpy(ready_buffer + (i * bo_stride), src_row, (size_t)4 * curdata->w);
 +        for (j = 0; j < curdata->w; j++) {
 +            src_row = ((uint32_t*)curdata->buffer)[i * curdata->w + j];
-+            SDL_memcpy(ready_buffer + ((curdata->w - j + 1) * bo_stride) + i, &src_row, 4);
++            SDL_memcpy(ready_buffer + ((curdata->w - 1 - j) * bo_stride) + (i * 4), &src_row, 4);
 +        }
      }
  
@@ -55,4 +56,3 @@ diff -rupN SDL2.orig/src/video/kmsdrm/SDL_kmsdrmmouse.c SDL2/src/video/kmsdrm/SD
  
          if (ret) {
              SDL_SetError("drmModeMoveCursor() failed.");
-Binary files SDL2.orig/src/video/kmsdrm/.SDL_kmsdrmmouse.c.rej.swp and SDL2/src/video/kmsdrm/.SDL_kmsdrmmouse.c.rej.swp differ
