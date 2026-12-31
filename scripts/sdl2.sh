@@ -143,6 +143,7 @@ extension="3200.10"
 	    git checkout 528b71284f491bcb6ecfd4ab7e00d37b296bd621 -- ../src/joystick/SDL_gamecontroller.c # Revert CRC joystick changes
 	  fi
 	  git revert -n e5024fae3decb724e397d3c9dbcb744d8c79aac1
+	  sed -i '/\*guid = SDL_CreateJoystickGUID(inpid\./a\    SDL_SetJoystickGUIDCRC(guid, 0);' ../src/joystick/linux/SDL_sysjoystick.c
 	  make -j$(nproc)
 	  #make install
 
