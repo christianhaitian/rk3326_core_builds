@@ -11,6 +11,7 @@
 
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
+TAG="1.53"
 
 	# Libretro freej2me build
 	if [[ "$var" == "freej2me-plus" || "$var" == "all" ]] && [[ "$bitness" == "64" ]]; then
@@ -19,13 +20,14 @@ bitness="$(getconf LONG_BIT)"
 		git clone https://github.com/TASEmulators/freej2me-plus.git
 		if [[ $? != "0" ]]; then
 		  echo " "
-		  echo "There was an error while cloning the hex007/freej2me git.  Is Internet active or did the git location change?  Stopping here."
+		  echo "There was an error while cloning the TASEmulators/freej2me-plus git.  Is Internet active or did the git location change?  Stopping here."
 		  exit 1
 		fi
 		cp patches/freej2me-plus-patch* freej2me-plus/.
 	  fi
 
 	 cd freej2me-plus/
+	 git checkout ${TAG}
 	 
 	 freej2me_patches=$(find *.patch)
 	 
