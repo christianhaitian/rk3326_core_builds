@@ -4,28 +4,40 @@ Date: Thu, 25 Dec 2025 01:35:37 +0000
 Subject: [PATCH] SDL_kmsdrm: fix mouse and video behavior
 
 ---
- src/video/kmsdrm/SDL_kmsdrmmouse.c | 11 +++++------
+ src/video/kmsdrm/SDL_kmsdrmmouse.c | 14 ++++++--------
  src/video/kmsdrm/SDL_kmsdrmvideo.c | 22 +++++++++++-----------
- 2 files changed, 16 insertions(+), 17 deletions(-)
+ 2 files changed, 17 insertions(+), 19 deletions(-)
 
 diff --git a/src/video/kmsdrm/SDL_kmsdrmmouse.c b/src/video/kmsdrm/SDL_kmsdrmmouse.c
-index 57259877d..3ad5c849f 100644
+index 79e2db7b7..40549fd36 100644
 --- a/src/video/kmsdrm/SDL_kmsdrmmouse.c
 +++ b/src/video/kmsdrm/SDL_kmsdrmmouse.c
-@@ -171,10 +171,8 @@ static int KMSDRM_DumpCursorToBO(SDL_VideoDisplay *display, SDL_Cursor *cursor)
+@@ -147,10 +147,9 @@ static int KMSDRM_DumpCursorToBO(SDL_VideoDisplay *display, SDL_Cursor *cursor)
+     size_t bo_stride;
+     size_t bufsize;
+     uint8_t *ready_buffer = NULL;
+-    uint32_t src_row;
++    uint8_t *src_row;
+ 
+     int i;
+-    int j;
+     int ret;
+ 
+     if (!curdata || !dispdata->cursor_bo) {
+@@ -171,10 +170,8 @@ static int KMSDRM_DumpCursorToBO(SDL_VideoDisplay *display, SDL_Cursor *cursor)
  
      /* Copy from the cursor buffer to a buffer that we can dump to the GBM BO. */
      for (i = 0; i < curdata->h; i++) {
 -        for (j = 0; j < curdata->w; j++) {
 -            src_row = ((uint32_t*)curdata->buffer)[i * curdata->w + j];
--            SDL_memcpy(ready_buffer + ((curdata->w - j + 1) * bo_stride) + i, &src_row, 4);
+-            SDL_memcpy(ready_buffer + ((curdata->w - 1 - j) * bo_stride) + (i * 4), &src_row, 4);
 -        }
 +        src_row = &((uint8_t *)curdata->buffer)[i * curdata->w * 4];
 +        SDL_memcpy(ready_buffer + (i * bo_stride), src_row, (size_t)4 * curdata->w);
      }
  
      /* Dump the cursor buffer to our GBM BO. */
-@@ -382,7 +380,8 @@ static int KMSDRM_WarpMouseGlobal(int x, int y)
+@@ -382,7 +379,8 @@ static int KMSDRM_WarpMouseGlobal(int x, int y)
          if (dispdata->cursor_bo) {
              int ret = 0;
  
@@ -35,7 +47,7 @@ index 57259877d..3ad5c849f 100644
  
              if (ret) {
                  SDL_SetError("drmModeMoveCursor() failed.");
-@@ -443,7 +442,7 @@ static void KMSDRM_MoveCursor(SDL_Cursor *cursor)
+@@ -443,7 +441,7 @@ static void KMSDRM_MoveCursor(SDL_Cursor *cursor)
              return;
          }
  
@@ -120,4 +132,3 @@ index e62458015..815c93a52 100644
          mode.driverdata = modedata;
 -- 
 2.20.1
-
