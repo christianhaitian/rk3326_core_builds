@@ -1,4 +1,4 @@
-a#!/bin/bash
+#!/bin/bash
 
 ##################################################################
 # Created by Christian Haitian for use to easily update          #
